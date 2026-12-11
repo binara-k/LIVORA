@@ -1,12 +1,32 @@
-import { Component, signal } from '@angular/core';
-import { RouterOutlet } from '@angular/router';
+import { Component } from '@angular/core';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet],
+  standalone: true,
+  imports: [],
   templateUrl: './app.html',
   styleUrl: './app.scss'
 })
 export class App {
-  protected readonly title = signal('livora');
+  isRunning = false;
+  speed = 1;
+  selectedSection = 'Overview';
+
+  toggleSimulation(): void {
+    this.isRunning = !this.isRunning;
+  }
+
+  changeSpeed(): void {
+    if (this.speed === 1) {
+      this.speed = 2;
+    } else if (this.speed === 2) {
+      this.speed = 4;
+    } else {
+      this.speed = 1;
+    }
+  }
+
+  selectSection(section: string): void {
+    this.selectedSection = section;
+  }
 }
