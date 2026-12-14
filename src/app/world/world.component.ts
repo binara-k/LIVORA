@@ -1,10 +1,33 @@
+
 import { AfterViewInit, Component, ElementRef, Input, OnChanges, OnDestroy, SimpleChanges, ViewChild } from '@angular/core';
 import Phaser from 'phaser';
+
+interface FoodResource {
+  x: number;
+  y: number;
+  object: Phaser.GameObjects.Container;
+}
+
+interface CreatureAgent {
+  object: Phaser.GameObjects.Container;
+  hunger: number;
+  targetX: number;
+  targetY: number;
+  targetFood: FoodResource | null;
+  wanderTimer: number;
+  state: 'exploring' | 'searching' | 'eating';
+  movementSpeed: number;
+}
 
 class LivingWorldScene extends Phaser.Scene {
   private simulationRunning = false;
   private simulationSpeed = 1;
   private sceneReady = false;
+  private creatures: CreatureAgent[] = [];
+  private foods: FoodResource[] = [];
+  private worldWidth = 900;
+  private worldHeight = 355;
+  private foodRespawnTimer = 0;
 
   constructor() {
     super({ key: 'LivingWorldScene' });
@@ -15,27 +38,46 @@ class LivingWorldScene extends Phaser.Scene {
     this.drawWorld();
 
     this.scale.on('resize', () => {
+      this.worldWidth = this.scale.width;
+      this.worldHeight = this.scale.height;
       this.children.removeAll(true);
-      this.drawWorld(this.scale.width, this.scale.height);
+      this.creatures = [];
+      this.foods = [];
+      this.drawWorld();
     });
+  }
 
-    this.applySimulationState();
+  override update(_time: number, delta: number): void {
+    if (!this.simulationRunning) {
+      return;
+    }
+
+    const elapsed = Math.min(delta / 1000, 0.05) * this.simulationSpeed;
+
+    this.foodRespawnTimer += elapsed;
+
+    if (this.foodRespawnTimer >= 8 && this.foods.length < 12) {
+      this.foodRespawnTimer = 0;
+      this.createFood(
+        Phaser.Math.Between(45, this.worldWidth * 0.68),
+        Phaser.Math.Between(35, this.worldHeight - 35)
+      );
+    }
+
+    this.creatures.forEach(creature => {
+      this.updateCreature(creature, elapsed);
+    });
   }
 
   setSimulationState(running: boolean, speed: number): void {
     this.simulationRunning = running;
     this.simulationSpeed = speed;
-
-    if (this.sceneReady) {
-      this.applySimulationState();
-    }
   }
 
-  private applySimulationState(): void {
-    this.time.timeScale = this.simulationRunning ? this.simulationSpeed : 0;
-  }
+  private drawWorld(): void {
+    const width = this.worldWidth;
+    const height = this.worldHeight;
 
-  private drawWorld(width = 900, height = 355): void {
     this.add.rectangle(width / 2, height / 2, width, height, 0x91bd79);
 
     const grassColors = [0x9bc783, 0x83b36f, 0xa6ce8c, 0x7fac6b];
@@ -44,7 +86,7 @@ class LivingWorldScene extends Phaser.Scene {
       const x = Math.random() * width;
       const y = Math.random() * height;
       const size = 2 + Math.random() * 3;
-      const color = grassColors[Math.floor(Math.random() * grassColors.length)];
+      const color = Phaser.Utils.Array.GetRandom(grassColors);
 
       this.add.circle(x, y, size, color, 0.55);
     }
@@ -72,17 +114,20 @@ class LivingWorldScene extends Phaser.Scene {
     this.addBush(width * 0.61, height * 0.48);
     this.addBush(width * 0.19, height * 0.61);
 
-    this.addFood(width * 0.27, height * 0.25);
-    this.addFood(width * 0.39, height * 0.47);
-    this.addFood(width * 0.53, height * 0.68);
-    this.addFood(width * 0.66, height * 0.30);
-    this.addFood(width * 0.34, height * 0.76);
+    this.createFood(width * 0.27, height * 0.25);
+    this.createFood(width * 0.39, height * 0.47);
+    this.createFood(width * 0.53, height * 0.68);
+    this.createFood(width * 0.66, height * 0.30);
+    this.createFood(width * 0.34, height * 0.76);
+    this.createFood(width * 0.15, height * 0.55);
+    this.createFood(width * 0.57, height * 0.82);
+    this.createFood(width * 0.45, height * 0.38);
 
-    this.addCreature(width * 0.31, height * 0.59, 0xe7e4d8, 0xb8b3a5);
-    this.addCreature(width * 0.54, height * 0.38, 0xc58b55, 0x98633e);
-    this.addCreature(width * 0.68, height * 0.57, 0xe5e0d2, 0xbab4a6);
-    this.addCreature(width * 0.45, height * 0.27, 0xb9a17b, 0x8e7558);
-    this.addCreature(width * 0.20, height * 0.48, 0xd2a36f, 0xa9794c);
+    this.createCreature(width * 0.31, height * 0.59, 0xe7e4d8, 0xb8b3a5);
+    this.createCreature(width * 0.54, height * 0.38, 0xc58b55, 0x98633e);
+    this.createCreature(width * 0.68, height * 0.57, 0xe5e0d2, 0xbab4a6);
+    this.createCreature(width * 0.45, height * 0.27, 0xb9a17b, 0x8e7558);
+    this.createCreature(width * 0.20, height * 0.48, 0xd2a36f, 0xa9794c);
 
     this.add.text(width - 18, height - 16, 'LIVORA ECOSYSTEM', {
       fontFamily: 'Arial',
@@ -91,6 +136,151 @@ class LivingWorldScene extends Phaser.Scene {
       backgroundColor: '#31583e',
       padding: { x: 8, y: 5 }
     }).setOrigin(1, 1).setAlpha(0.85);
+  }
+
+  private updateCreature(creature: CreatureAgent, elapsed: number): void {
+    creature.hunger = Math.min(100, creature.hunger + elapsed * 1.2);
+
+    if (creature.targetFood && !this.foods.includes(creature.targetFood)) {
+      creature.targetFood = null;
+    }
+
+    if (creature.hunger >= 35 && !creature.targetFood) {
+      creature.targetFood = this.findNearestFood(creature);
+    }
+
+    if (creature.targetFood) {
+      creature.state = 'searching';
+      creature.targetX = creature.targetFood.x;
+      creature.targetY = creature.targetFood.y;
+
+      const distance = Phaser.Math.Distance.Between(
+        creature.object.x,
+        creature.object.y,
+        creature.targetX,
+        creature.targetY
+      );
+
+      if (distance < 16) {
+        creature.state = 'eating';
+        creature.hunger = Math.max(0, creature.hunger - elapsed * 35);
+
+        if (creature.hunger <= 10) {
+          creature.targetFood.object.destroy();
+          this.foods = this.foods.filter(food => food !== creature.targetFood);
+          creature.targetFood = null;
+          creature.state = 'exploring';
+          creature.wanderTimer = 0;
+        }
+
+        return;
+      }
+    } else {
+      creature.state = 'exploring';
+      creature.wanderTimer -= elapsed;
+
+      if (creature.wanderTimer <= 0) {
+        creature.targetX = Phaser.Math.Between(35, this.worldWidth - 35);
+        creature.targetY = Phaser.Math.Between(35, this.worldHeight - 35);
+        creature.wanderTimer = Phaser.Math.FloatBetween(2, 5);
+      }
+    }
+
+    const distance = Phaser.Math.Distance.Between(
+      creature.object.x,
+      creature.object.y,
+      creature.targetX,
+      creature.targetY
+    );
+
+    if (distance > 3) {
+      const angle = Phaser.Math.Angle.Between(
+        creature.object.x,
+        creature.object.y,
+        creature.targetX,
+        creature.targetY
+      );
+
+      const movement = Math.min(distance, creature.movementSpeed * elapsed);
+
+      creature.object.x += Math.cos(angle) * movement;
+      creature.object.y += Math.sin(angle) * movement;
+      creature.object.setRotation(Math.sin(angle) * 0.08);
+    }
+  }
+
+  private findNearestFood(creature: CreatureAgent): FoodResource | null {
+    let nearestFood: FoodResource | null = null;
+    let nearestDistance = Infinity;
+
+    this.foods.forEach(food => {
+      const distance = Phaser.Math.Distance.Between(
+        creature.object.x,
+        creature.object.y,
+        food.x,
+        food.y
+      );
+
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearestFood = food;
+      }
+    });
+
+    return nearestFood;
+  }
+
+  private createCreature(x: number, y: number, bodyColor: number, earColor: number): void {
+    const shadow = this.add.ellipse(0, 12, 34, 11, 0x35583c, 0.22);
+    const body = this.add.ellipse(0, 2, 25, 19, bodyColor);
+    const head = this.add.circle(10, -8, 10, bodyColor);
+    const leftEar = this.add.ellipse(5, -21, 5, 13, earColor);
+    const rightEar = this.add.ellipse(15, -21, 5, 13, earColor);
+    const eye = this.add.circle(13, -9, 1.7, 0x28342a);
+    const nose = this.add.circle(19, -5, 2, 0x9b625a);
+
+    const creatureObject = this.add.container(x, y, [
+      shadow,
+      body,
+      head,
+      leftEar,
+      rightEar,
+      eye,
+      nose
+    ]);
+
+    const creature: CreatureAgent = {
+      object: creatureObject,
+      hunger: Phaser.Math.Between(20, 65),
+      targetX: x,
+      targetY: y,
+      targetFood: null,
+      wanderTimer: Phaser.Math.FloatBetween(0, 3),
+      state: 'exploring',
+      movementSpeed: Phaser.Math.Between(28, 42)
+    };
+
+    this.creatures.push(creature);
+  }
+
+  private createFood(x: number, y: number): void {
+    const shadow = this.add.ellipse(0, 8, 19, 7, 0x365c37, 0.2);
+    const fruit = this.add.circle(0, 0, 8, 0xd94f48);
+    const leaf = this.add.ellipse(4, -9, 7, 4, 0x4c914b).setRotation(-0.5);
+    const highlight = this.add.circle(-2, -2, 2, 0xffc1a0, 0.8);
+
+    const foodObject = this.add.container(x, y, [
+      shadow,
+      fruit,
+      leaf,
+      highlight
+    ]);
+
+    this.foods.push({
+      x,
+      y,
+      object: foodObject
+    });
   }
 
   private drawPath(width: number, height: number): void {
@@ -129,23 +319,6 @@ class LivingWorldScene extends Phaser.Scene {
     this.add.circle(x - 10, y, 12, 0x548c4d);
     this.add.circle(x + 2, y - 5, 14, 0x669c58);
     this.add.circle(x + 13, y + 1, 11, 0x4b8148);
-  }
-
-  private addFood(x: number, y: number): void {
-    this.add.ellipse(x, y + 8, 19, 7, 0x365c37, 0.2);
-    this.add.circle(x, y, 8, 0xd94f48);
-    this.add.ellipse(x + 4, y - 9, 7, 4, 0x4c914b).setRotation(-0.5);
-    this.add.circle(x - 2, y - 2, 2, 0xffc1a0, 0.8);
-  }
-
-  private addCreature(x: number, y: number, bodyColor: number, earColor: number): void {
-    this.add.ellipse(x, y + 12, 34, 11, 0x35583c, 0.22);
-    this.add.ellipse(x, y + 2, 25, 19, bodyColor);
-    this.add.circle(x + 10, y - 8, 10, bodyColor);
-    this.add.ellipse(x + 5, y - 21, 5, 13, earColor);
-    this.add.ellipse(x + 15, y - 21, 5, 13, earColor);
-    this.add.circle(x + 13, y - 9, 1.7, 0x28342a);
-    this.add.circle(x + 19, y - 5, 2, 0x9b625a);
   }
 }
 
