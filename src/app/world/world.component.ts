@@ -10,6 +10,7 @@ interface FoodResource {
 
 interface CreatureAgent {
   object: Phaser.GameObjects.Container;
+  mouth: Phaser.GameObjects.Ellipse;
   hunger: number;
   targetX: number;
   targetY: number;
@@ -17,6 +18,8 @@ interface CreatureAgent {
   wanderTimer: number;
   state: 'exploring' | 'searching' | 'eating';
   movementSpeed: number;
+  eatingProgress: number;
+  facingRight: boolean;
 }
 
 class LivingWorldScene extends Phaser.Scene {
@@ -43,6 +46,7 @@ class LivingWorldScene extends Phaser.Scene {
       this.children.removeAll(true);
       this.creatures = [];
       this.foods = [];
+      this.foodRespawnTimer = 0;
       this.drawWorld();
     });
   }
@@ -143,6 +147,8 @@ class LivingWorldScene extends Phaser.Scene {
 
     if (creature.targetFood && !this.foods.includes(creature.targetFood)) {
       creature.targetFood = null;
+      creature.eatingProgress = 0;
+      creature.mouth.setAlpha(0);
     }
 
     if (creature.hunger >= 35 && !creature.targetFood) {
@@ -150,42 +156,94 @@ class LivingWorldScene extends Phaser.Scene {
     }
 
     if (creature.targetFood) {
-      creature.state = 'searching';
-      creature.targetX = creature.targetFood.x;
-      creature.targetY = creature.targetFood.y;
+      const food = creature.targetFood;
 
       const distance = Phaser.Math.Distance.Between(
         creature.object.x,
         creature.object.y,
-        creature.targetX,
-        creature.targetY
+        food.x,
+        food.y
       );
 
-      if (distance < 16) {
+      creature.facingRight = food.x >= creature.object.x;
+      creature.object.setScale(creature.facingRight ? 1 : -1, 1);
+
+      if (distance <= 22 || creature.state === 'eating') {
         creature.state = 'eating';
-        creature.hunger = Math.max(0, creature.hunger - elapsed * 35);
-
-        if (creature.hunger <= 10) {
-          creature.targetFood.object.destroy();
-          this.foods = this.foods.filter(food => food !== creature.targetFood);
-          creature.targetFood = null;
-          creature.state = 'exploring';
-          creature.wanderTimer = 0;
-        }
-
+        this.animateEating(creature, food, elapsed);
         return;
       }
-    } else {
-      creature.state = 'exploring';
-      creature.wanderTimer -= elapsed;
 
-      if (creature.wanderTimer <= 0) {
-        creature.targetX = Phaser.Math.Between(35, this.worldWidth - 35);
-        creature.targetY = Phaser.Math.Between(35, this.worldHeight - 35);
-        creature.wanderTimer = Phaser.Math.FloatBetween(2, 5);
-      }
+      creature.state = 'searching';
+      creature.mouth.setAlpha(0);
+      creature.eatingProgress = 0;
+      creature.targetX = food.x;
+      creature.targetY = food.y;
+
+      this.moveCreature(creature, elapsed, 20);
+      return;
     }
 
+    creature.state = 'exploring';
+    creature.mouth.setAlpha(0);
+    creature.eatingProgress = 0;
+    creature.wanderTimer -= elapsed;
+
+    if (creature.wanderTimer <= 0) {
+      creature.targetX = Phaser.Math.Between(35, this.worldWidth - 35);
+      creature.targetY = Phaser.Math.Between(35, this.worldHeight - 35);
+      creature.wanderTimer = Phaser.Math.FloatBetween(2, 5);
+    }
+
+    this.moveCreature(creature, elapsed, 3);
+  }
+
+  private animateEating(
+    creature: CreatureAgent,
+    food: FoodResource,
+    elapsed: number
+  ): void {
+    creature.eatingProgress += elapsed / 1.4;
+
+    const progress = Math.min(creature.eatingProgress, 1);
+
+    creature.mouth.setAlpha(1);
+    creature.mouth.setScale(
+      1,
+      0.7 + Math.abs(Math.sin(progress * 22)) * 1.3
+    );
+
+    const mouthX = creature.object.x + (creature.facingRight ? 20 : -20);
+    const mouthY = creature.object.y - 5;
+
+    const movementFactor = Math.min(1, elapsed * 8);
+
+    food.x = Phaser.Math.Linear(food.x, mouthX, movementFactor);
+    food.y = Phaser.Math.Linear(food.y, mouthY, movementFactor);
+
+    food.object.setPosition(food.x, food.y);
+    food.object.setScale(Math.max(0.05, 1 - progress));
+
+    creature.hunger = Math.max(0, creature.hunger - elapsed * 35);
+
+    if (progress >= 1) {
+      food.object.destroy();
+      this.foods = this.foods.filter(item => item !== food);
+
+      creature.targetFood = null;
+      creature.eatingProgress = 0;
+      creature.state = 'exploring';
+      creature.wanderTimer = 0;
+      creature.mouth.setAlpha(0);
+      creature.mouth.setScale(1, 1);
+    }
+  }
+
+  private moveCreature(
+    creature: CreatureAgent,
+    elapsed: number,
+    stoppingDistance: number
+  ): void {
     const distance = Phaser.Math.Distance.Between(
       creature.object.x,
       creature.object.y,
@@ -193,20 +251,28 @@ class LivingWorldScene extends Phaser.Scene {
       creature.targetY
     );
 
-    if (distance > 3) {
-      const angle = Phaser.Math.Angle.Between(
-        creature.object.x,
-        creature.object.y,
-        creature.targetX,
-        creature.targetY
-      );
-
-      const movement = Math.min(distance, creature.movementSpeed * elapsed);
-
-      creature.object.x += Math.cos(angle) * movement;
-      creature.object.y += Math.sin(angle) * movement;
-      creature.object.setRotation(Math.sin(angle) * 0.08);
+    if (distance <= stoppingDistance) {
+      return;
     }
+
+    const angle = Phaser.Math.Angle.Between(
+      creature.object.x,
+      creature.object.y,
+      creature.targetX,
+      creature.targetY
+    );
+
+    const movement = Math.min(
+      distance - stoppingDistance,
+      creature.movementSpeed * elapsed
+    );
+
+    creature.facingRight = Math.cos(angle) >= 0;
+    creature.object.setScale(creature.facingRight ? 1 : -1, 1);
+
+    creature.object.x += Math.cos(angle) * movement;
+    creature.object.y += Math.sin(angle) * movement;
+    creature.object.setRotation(Math.sin(angle) * 0.04);
   }
 
   private findNearestFood(creature: CreatureAgent): FoodResource | null {
@@ -230,7 +296,12 @@ class LivingWorldScene extends Phaser.Scene {
     return nearestFood;
   }
 
-  private createCreature(x: number, y: number, bodyColor: number, earColor: number): void {
+  private createCreature(
+    x: number,
+    y: number,
+    bodyColor: number,
+    earColor: number
+  ): void {
     const shadow = this.add.ellipse(0, 12, 34, 11, 0x35583c, 0.22);
     const body = this.add.ellipse(0, 2, 25, 19, bodyColor);
     const head = this.add.circle(10, -8, 10, bodyColor);
@@ -238,6 +309,7 @@ class LivingWorldScene extends Phaser.Scene {
     const rightEar = this.add.ellipse(15, -21, 5, 13, earColor);
     const eye = this.add.circle(13, -9, 1.7, 0x28342a);
     const nose = this.add.circle(19, -5, 2, 0x9b625a);
+    const mouth = this.add.ellipse(20, -1, 6, 3, 0x593b32, 0);
 
     const creatureObject = this.add.container(x, y, [
       shadow,
@@ -246,18 +318,25 @@ class LivingWorldScene extends Phaser.Scene {
       leftEar,
       rightEar,
       eye,
-      nose
+      nose,
+      mouth
     ]);
+
+    creatureObject.setDepth(10);
+    mouth.setAlpha(0);
 
     const creature: CreatureAgent = {
       object: creatureObject,
+      mouth,
       hunger: Phaser.Math.Between(20, 65),
       targetX: x,
       targetY: y,
       targetFood: null,
       wanderTimer: Phaser.Math.FloatBetween(0, 3),
       state: 'exploring',
-      movementSpeed: Phaser.Math.Between(28, 42)
+      movementSpeed: Phaser.Math.Between(28, 42),
+      eatingProgress: 0,
+      facingRight: true
     };
 
     this.creatures.push(creature);
@@ -275,6 +354,8 @@ class LivingWorldScene extends Phaser.Scene {
       leaf,
       highlight
     ]);
+
+    foodObject.setDepth(6);
 
     this.foods.push({
       x,
