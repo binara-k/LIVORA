@@ -69,7 +69,6 @@
 
   </aside>
 
-
   <main class="main-content">
 
     <header class="topbar">
@@ -191,41 +190,10 @@
 
         <div class="world-canvas">
 
-          <div class="sun"></div>
-          <div class="cloud cloud-one"></div>
-          <div class="cloud cloud-two"></div>
-
-          <div class="mountain mountain-back"></div>
-          <div class="mountain mountain-front"></div>
-
-          <div class="lake"></div>
-
-          <div class="forest forest-one">
-            <span>🌳</span>
-            <span>🌲</span>
-            <span>🌳</span>
-            <span>🌲</span>
-          </div>
-
-          <div class="forest forest-two">
-            <span>🌲</span>
-            <span>🌳</span>
-            <span>🌲</span>
-          </div>
-
-          <div class="bush bush-one">🌿</div>
-          <div class="bush bush-two">🌿</div>
-
-          <div class="food food-one">🍎</div>
-          <div class="food food-two">🍓</div>
-          <div class="food food-three">🍎</div>
-          <div class="food food-four">🍓</div>
-
-          <div class="creature creature-one">🐇</div>
-          <div class="creature creature-two">🐿️</div>
-          <div class="creature creature-three">🐇</div>
-          <div class="creature creature-four">🦊</div>
-          <div class="creature creature-five">🐿️</div>
+          <app-world
+            [isRunning]="isRunning"
+            [speed]="speed">
+          </app-world>
 
           <div class="world-coordinates">X: 024 · Y: 018</div>
 
@@ -240,7 +208,8 @@
         <div class="world-controls">
 
           <div class="simulation-info">
-            <span class="simulation-indicator"
+            <span
+              class="simulation-indicator"
               [class.paused]="!isRunning">
             </span>
 
@@ -310,7 +279,6 @@
           </div>
 
         </div>
-
 
         <div class="information-card mission-card">
           <span class="mission-decoration">✳</span>

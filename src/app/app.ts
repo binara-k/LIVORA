@@ -1,9 +1,10 @@
 import { Component } from '@angular/core';
+import { WorldComponent } from './world/world.component';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [],
+  imports: [WorldComponent],
   templateUrl: './app.html',
   styleUrl: './app.scss'
 })
